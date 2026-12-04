@@ -6,6 +6,7 @@
 #include <linux/uaccess.h>
 #include <linux/delay.h>
 #include <linux/mutex.h>
+#include <linux/hwmon.h>
 
 #define LPS25H_WHO_AM_I       0x0F
 #define LPS25H_WHO_AM_I_VAL   0xBD
@@ -57,6 +58,8 @@ static int lps25h_read_temp(struct lps25h *lps, int *mdeg)
 	return 0;
 }
 
+/* ---------- /dev/lps25h (char device) ---------- */
+
 static ssize_t lps25h_dev_read(struct file *file, char __user *buf,
 			       size_t len, loff_t *ppos)
 {
@@ -90,9 +93,57 @@ static const struct file_operations lps25h_fops = {
 	.read  = lps25h_dev_read,
 };
 
+/* ---------- hwmon (for lm-sensors / fancontrol) ---------- */
+
+static umode_t lps25h_hwmon_is_visible(const void *data,
+				       enum hwmon_sensor_types type,
+				       u32 attr, int channel)
+{
+	if (type == hwmon_temp && attr == hwmon_temp_input)
+		return 0444;
+	return 0;
+}
+
+static int lps25h_hwmon_read(struct device *dev, enum hwmon_sensor_types type,
+			     u32 attr, int channel, long *val)
+{
+	struct lps25h *lps = dev_get_drvdata(dev);
+	int mdeg, ret;
+
+	if (type != hwmon_temp || attr != hwmon_temp_input)
+		return -EOPNOTSUPP;
+
+	mutex_lock(&lps->lock);
+	ret = lps25h_read_temp(lps, &mdeg);
+	mutex_unlock(&lps->lock);
+	if (ret < 0)
+		return ret;
+
+	*val = mdeg;
+	return 0;
+}
+
+static const struct hwmon_ops lps25h_hwmon_ops = {
+	.is_visible = lps25h_hwmon_is_visible,
+	.read       = lps25h_hwmon_read,
+};
+
+static const struct hwmon_channel_info * const lps25h_hwmon_info[] = {
+	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT),
+	NULL
+};
+
+static const struct hwmon_chip_info lps25h_chip_info = {
+	.ops  = &lps25h_hwmon_ops,
+	.info = lps25h_hwmon_info,
+};
+
+/* ---------- I2C driver ---------- */
+
 static int lps25h_probe(struct i2c_client *client)
 {
 	struct lps25h *lps;
+	struct device *hwmon_dev;
 	int ret;
 
 	ret = i2c_smbus_read_byte_data(client, LPS25H_WHO_AM_I);
@@ -117,6 +168,14 @@ static int lps25h_probe(struct i2c_client *client)
 	if (ret < 0)
 		return ret;
 
+	hwmon_dev = devm_hwmon_device_register_with_info(&client->dev, "lps25h",
+							 lps, &lps25h_chip_info,
+							 NULL);
+	if (IS_ERR(hwmon_dev)) {
+		i2c_smbus_write_byte_data(client, LPS25H_CTRL_REG1, 0);
+		return PTR_ERR(hwmon_dev);
+	}
+
 	lps->misc.minor  = MISC_DYNAMIC_MINOR;
 	lps->misc.name   = "lps25h";
 	lps->misc.fops   = &lps25h_fops;
@@ -129,7 +188,7 @@ static int lps25h_probe(struct i2c_client *client)
 	}
 
 	i2c_set_clientdata(client, lps);
-	dev_info(&client->dev, "LPS25H found, /dev/lps25h created\n");
+	dev_info(&client->dev, "LPS25H found, /dev/lps25h and hwmon created\n");
 	return 0;
 }
 
@@ -167,4 +226,4 @@ module_i2c_driver(lps25h_driver);
 
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("Mohamed Raid ABADOU");
-MODULE_DESCRIPTION("LPS25H temperature driver, /dev/lps25h in millidegrees");
+MODULE_DESCRIPTION("LPS25H temperature driver: /dev/lps25h + hwmon temp1_input (millidegrees)");

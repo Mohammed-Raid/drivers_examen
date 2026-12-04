@@ -18,3 +18,15 @@ On the board:
     sync && reboot
 
 After reboot: lsmod | grep lps25h ; lps25h_app 3
+
+## hwmon interface (lm-sensors / fancontrol)
+
+The driver also registers a hwmon device named "lps25h":
+/sys/class/hwmon/hwmonX/temp1_input (millidegrees Celsius).
+
+    sensors        -> lps25h-i2c-1-5c  temp1: +40.9 C
+
+The future fan controller is the standard "fancontrol" daemon (lm-sensors,
+installed in the image). It reads temp1_input of the lps25h hwmon device and
+drives the pwm1 of a fan hwmon device (pwm-fan or gpio-fan overlay), so the
+sensor driver and the fan driver stay independent.
