@@ -1,10 +1,4 @@
-+ insmod ./mydriver.ko
-+ ls -l /dev/mydriver
-crw-rw----    1 root     root       10, 258 Jan  1 00:11 /dev/mydriver
-+ cat /dev/mydriver
 Hello world
-+ rmmod mydriver
-+ dmesg -c
-[  703.320992] mydriver: /dev/mydriver created
-[  703.335067] mydriver: read 12 bytes
-[  703.343605] mydriver: /dev/mydriver removed
+[  925.818812] mydriver: /dev/mydriver created
+[  925.828290] mydriver: read 12 bytes
+[  925.837681] mydriver: /dev/mydriver removed
